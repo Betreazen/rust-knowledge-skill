@@ -1,6 +1,6 @@
 # Прикладные домены Rust
 
-Справочник по основным областям применения Rust (состояние на октябрь 2026, стабильный Rust 1.90+, edition 2024): для каждого домена — архитектурные и производительные правила, рекомендуемые крейты (в скобках — актуальная мажорная/минорная линия на октябрь 2026) и проверенные ресурсы. Открывайте нужный раздел, когда задача касается конкретного домена; общие идиомы и тулчейн описаны в [idioms-patterns.md](idioms-patterns.md) и [toolchain.md](toolchain.md).
+Справочник по основным областям применения Rust (состояние на декабрь 2026, стабильный Rust 1.100, edition 2024): для каждого домена — архитектурные и производительные правила, рекомендуемые крейты (в скобках — актуальная мажорная/минорная линия на декабрь 2026) и проверенные ресурсы. Открывайте нужный раздел, когда задача касается конкретного домена; общие идиомы и тулчейн описаны в [idioms-patterns.md](idioms-patterns.md) и [toolchain.md](toolchain.md).
 
 - [1. Web-бэкенд и сервисы](#1-web-бэкенд-и-сервисы)
 - [2. CLI-утилиты и TUI](#2-cli-утилиты-и-tui)
@@ -26,16 +26,19 @@
 - Наблюдаемость с первого дня: `tracing` + `tracing-subscriber` (`EnvFilter`, JSON-формат в проде), `#[instrument]` на сервисных функциях, `TraceLayer` из `tower-http`. Экспорт в OpenTelemetry — через `tracing-opentelemetry` + `opentelemetry-otlp`; версии всех `opentelemetry*`-крейтов держите синхронными, они меняются согласованно.
 - Конфигурация: слои «файл → переменные окружения» десериализуются в типизированную структуру (`config` или `figment`), валидация при старте, секреты — в `secrecy::SecretString`, чтобы не попадали в `Debug`-логи.
 - Graceful shutdown: `axum::serve(listener, app).with_graceful_shutdown(signal)`, где `signal` ждёт `ctrl_c` и SIGTERM (контейнеры шлют именно его). Фоновые задачи останавливайте через `CancellationToken` и дожидайтесь через `TaskTracker` (`tokio-util`). Для тестов поднимайте приложение на `127.0.0.1:0` и бейте реальным HTTP-клиентом.
+- Время и часовые пояса: `chrono` помечен unmaintained (RUSTSEC-2026-0543), `chrono-tz` не будет обновлять базу tzdata, `humantime` тоже unmaintained (RUSTSEC-2026-0542). Для нового кода — `jiff` (1.0 вышел в ноябре 2026) или `time`; в существующем коде запланируйте миграцию хотя бы для работы с часовыми поясами.
+- Обновления безопасности второй половины 2026: `serde_json` ≥ 1.0.157 для недоверенного ввода (обход лимита глубины → переполнение стека, RUSTSEC-2026-0650 и др.); `h2` ≥ 0.4.16 (неограниченные пустые DATA-фреймы, RUSTSEC-2026-0258); `actix-web` — 4.22 после ноябрьских advisories по DoS и smuggling; `tokio` — не 1.54.0 (отозвана). Держите `cargo audit`/`cargo deny` в CI.
 
 ### Крейты
 - `axum` (0.8) — роутер и экстракторы на tower/hyper; `axum-extra` — куки, typed headers и прочее.
 - `tower` (0.5), `tower-http` (0.7) — абстракция `Service` и готовые HTTP-middleware.
-- `actix-web` (4.x) — альтернативный зрелый фреймворк.
-- `tokio` (1.x), `hyper` (1.x), `reqwest` (0.13) — рантайм, HTTP-ядро, HTTP-клиент.
-- `sqlx` (0.9) + `sqlx-cli` — асинхронный SQL с compile-time проверкой и миграциями.
-- `diesel` (2.3) + `diesel-async` (0.9) — типобезопасный query builder.
-- `sea-orm` (2.0) — асинхронная динамическая ORM.
-- `serde` / `serde_json` (1.x) — сериализация.
+- `actix-web` (4.22) — альтернативный зрелый фреймворк.
+- `tokio` (1.54), `hyper` (1.13), `reqwest` (0.13) — рантайм, HTTP-ядро, HTTP-клиент.
+- `sqlx` (0.9; в 0.9.1 изменилась семантика `hostaddr`) + `sqlx-cli` — асинхронный SQL с compile-time проверкой и миграциями.
+- `diesel` (2.4: views, batch update, бэкенд MariaDB, миграции на Rust) + `diesel-async` (0.9) — типобезопасный query builder.
+- `sea-orm` (2.0: новый формат сущностей `#[sea_orm::model]`, SQLx 0.9) — асинхронная динамическая ORM.
+- `serde` / `serde_json` (1.x; `serde_json` ≥ 1.0.157) — сериализация.
+- `jiff` (1.x), `time` — дата и время; `chrono` (0.4) [устарело] → `jiff`.
 - `tracing` (0.1), `tracing-subscriber` (0.3), `tracing-opentelemetry` (0.34), `opentelemetry` / `opentelemetry-otlp` (0.33) — логи, спаны, экспорт.
 - `config` (0.15), `figment` (0.10; последний релиз 2024, но стабилен) — слоистая конфигурация.
 - `thiserror` (2.x), `anyhow` (1.x) — типизированные и «прикладные» ошибки.
@@ -57,6 +60,7 @@
 | [Actors with Tokio](https://ryhl.io/blog/actors-with-tokio/) | Alice Ryhl, 2021 | Паттерн актора для разделяемого состояния без мьютексов |
 | [sqlx](https://github.com/transact-rs/sqlx) | sqlx maintainers, живой | Compile-time запросы, офлайн-режим, миграции, `#[sqlx::test]` |
 | [OpenTelemetry Rust](https://opentelemetry.io/docs/languages/rust/) | OpenTelemetry, живой | Настройка трассировки и экспорта OTLP |
+| [RustSec advisories](https://rustsec.org/advisories/) | RustSec, живой | Статус unmaintained (chrono, humantime) и уязвимости serde_json, h2, actix |
 
 ---
 
@@ -112,7 +116,7 @@
 
 ### Крейты
 - `thiserror` (2.x) — типы ошибок библиотеки.
-- `cargo-semver-checks` (0.51) — линтер нарушений SemVer.
+- `cargo-semver-checks` (0.52; 279 линтов, поддержка proc-macro крейтов) — линтер нарушений SemVer.
 - `cargo-public-api` (0.52) — дифф публичного API.
 - `cargo-hack` (0.6) — проверка комбинаций features.
 - `cargo-msrv` (0.19) — поиск и проверка MSRV.
@@ -134,7 +138,7 @@
 
 ### Ключевые выводы
 - Слои: PAC (сгенерирован `svd2rust` из SVD) → HAL (безопасные драйверы периферии) → BSP (конкретная плата). Драйверы внешних устройств пишите обобщёнными по трейтам `embedded-hal` 1.0 / `embedded-hal-async` — так они работают с любым HAL. Разделяемые шины SPI/I2C — через `embedded-hal-bus`.
-- Выбор модели исполнения: Embassy — async-исполнитель без кучи (задачи статически аллоцированы), HAL для STM32, nRF, RP2040/RP235x, `embassy-time` для таймеров; RTIC 2 — задачи на аппаратных приоритетах прерываний с compile-time-гарантией отсутствия дедлоков (SRP), удобен для жёсткого реального времени. ESP32 — `esp-hal` (1.x).
+- Выбор модели исполнения: Embassy — async-исполнитель без кучи (задачи статически аллоцированы), HAL для STM32, nRF, RP2040/RP235x, `embassy-time` для таймеров; RTIC 2 — задачи на аппаратных приоритетах прерываний с compile-time-гарантией отсутствия дедлоков (SRP), удобен для жёсткого реального времени. ESP32 — `esp-hal` (1.3, с поддержкой ESP32-H4).
 - Память: без кучи по умолчанию; коллекции фиксированной ёмкости — `heapless`; `'static`-объекты для задач — `static_cell`; кросс-платформенные критические секции — `critical-section`. `alloc` подключайте осознанно и с явным аллокатором.
 - Отладка и прошивка: `probe-rs` (`probe-rs run` как runner в `.cargo/config.toml`) вместо связки OpenOCD+GDB; логирование — `defmt` (форматирование откладывается на хост, бинарник почти не растёт) + `panic-probe`.
 - Размер и детерминизм: `opt-level = "s"`/`"z"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`; избегайте `core::fmt` в горячих путях — он заметно раздувает прошивку.
@@ -144,11 +148,11 @@
 - `embedded-hal` / `embedded-hal-async` (1.0), `embedded-hal-bus` (0.3), `embedded-io` (0.7) — трейты драйверов и ввода-вывода.
 - `embassy-executor` (0.10), `embassy-time` (0.5), `embassy-stm32` / `embassy-nrf` / `embassy-rp` — async-фреймворк и HAL.
 - `rtic` (2.x) — фреймворк реального времени на прерываниях.
-- `esp-hal` (1.x) — HAL для ESP32-семейства.
+- `esp-hal` (1.3) — HAL для ESP32-семейства.
 - `cortex-m-rt` (0.7) — рантайм и вектор прерываний Cortex-M.
 - `probe-rs-tools` (0.32) — прошивка, отладка, RTT.
 - `defmt` (1.x) — компактное логирование.
-- `heapless` (0.9), `static_cell` (2.x), `critical-section` (1.x), `postcard` (1.x) — память, синхронизация, сериализация.
+- `heapless` (0.9; в ноябре 2026 вышло 9 advisories о unsoundness, в том числе `Spsc::peek` с `Relaxed` вместо `Acquire` — проверьте версию через `cargo audit`), `static_cell` (2.x), `critical-section` (1.x), `postcard` (1.x) — память, синхронизация, сериализация.
 
 ### Ресурсы
 | Ресурс | Автор, год | Зачем читать |
@@ -171,19 +175,19 @@
 
 ### Ключевые выводы
 - Статус инструментов: организация `rustwasm` расформирована (архив с сентября 2025). `wasm-bindgen` передан в новую организацию [wasm-bindgen](https://github.com/wasm-bindgen) и активно поддерживается; `wasm-pack` также переехал туда и выпускает релизы (0.15, май 2026), но для приложений обычно удобнее Trunk или CLI фреймворка. `gloo` и `twiggy` переданы своим мейнтейнерам. Книга «Rust and WebAssembly» архивирована.
-- Фреймворк: Leptos (0.8) — fine-grained реактивность, SSR, server functions, сборка `cargo-leptos`; Dioxus (0.7) — один код для web/desktop/mobile, hot-patching Rust-кода, CLI `dx`; Yew (0.23) — зрелый VDOM-фреймворк в стиле React. Для чистого CSR-приложения — Trunk.
+- Фреймворк: Leptos (0.8; 0.9 в RC) — fine-grained реактивность, SSR, server functions, сборка `cargo-leptos`; Dioxus (0.7; 0.8 в альфе) — один код для web/desktop/mobile, hot-patching Rust-кода, CLI `dx`; Yew (0.23) — зрелый VDOM-фреймворк в стиле React. Для чистого CSR-приложения — Trunk.
 - Граница JS↔Wasm дорогая: делайте крупные вызовы, передавайте массивы через типизированные массивы/линейную память, а не поэлементно; строки при пересечении перекодируются (UTF-8 ↔ UTF-16), держите их на одной стороне.
 - Размер бинарника: `opt-level = "z"` или `"s"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true`, затем `wasm-opt -Oz` (binaryen). Ищите раздутие `twiggy`; избегайте `format!`-тяжёлого кода и лишних serde-форматов. Разделение бандла по маршрутам есть в Dioxus 0.7.
 - `wasm32-unknown-unknown` не имеет ОС: нет файловой системы, потоков по умолчанию, системного RNG — `getrandom` требует явного включения JS-бэкенда (feature `wasm_js`; детали зависят от версии крейта).
-- Серверный Wasm: `wasm32-wasip2` — Tier 2 (с Rust 1.82), сразу собирает компонент Component Model; API WASI — крейт `wasip2`. `cargo-component` (экспериментальный) нужен только для собственных WIT-интерфейсов, для WASI-only хватает штатного таргета. WASI 0.3 с нативным async выпущен в июне 2026; `wasm32-wasip3` пока Tier 3 (std собирается из исходников). Хост для встраивания — `wasmtime`.
+- Серверный Wasm: `wasm32-wasip2` — Tier 2 (с Rust 1.82), сразу собирает компонент Component Model; API WASI — крейт `wasip2`. `cargo-component` (экспериментальный) нужен только для собственных WIT-интерфейсов, для WASI-only хватает штатного таргета. WASI 0.3 с нативным async выпущен в июне 2026 (0.3.1 — август 2026). `wasm32-wasip3` — Tier 2 с Rust 1.100: `rustup target add wasm32-wasip3`, собирать std из исходников больше не нужно; `std::thread` на wasip3 ещё ждёт wasi-libc и WASI 0.3.3. В 1.100 WASI SDK обновлён до 34. Хост для встраивания — `wasmtime`: мажор выходит каждый месяц, а во второй половине 2026 по нему вышло около 80 advisories (в том числе ошибки компиляции Cranelift), поэтому держитесь последнего релиза или патча LTS-линии.
 
 ### Крейты
 - `wasm-bindgen` (0.2), `wasm-bindgen-futures`, `js-sys` / `web-sys` (0.3) — привязки к JS и Web API.
 - `wasm-pack` (0.15) — сборка npm-пакетов из Rust (живой после переезда).
 - `trunk` (0.21; 0.22 в RC) — сборщик Wasm-приложений.
-- `leptos` (0.8), `dioxus` (0.7; 0.8 в альфе), `yew` (0.23) — UI-фреймворки.
+- `leptos` (0.8; 0.9 в RC), `dioxus` (0.7; 0.8 в альфе), `yew` (0.23) — UI-фреймворки.
 - `gloo` (0.12) — удобные обёртки над Web API.
-- `wit-bindgen` (0.62), `wasip2` (2.x), `wasmtime` (49.x) — Component Model, WASI, рантайм.
+- `wit-bindgen` (0.62), `wasip2` (2.x), `wasmtime` (51.x) — Component Model, WASI, рантайм.
 - `cargo-component` (0.21, экспериментальный) — компоненты с пользовательскими WIT-мирами.
 
 ### Ресурсы
@@ -199,6 +203,7 @@
 | [Trunk](https://github.com/trunk-rs/trunk) | trunk-rs, живой | Сборка и dev-сервер Wasm-приложений |
 | [Component Model: Rust](https://component-model.bytecodealliance.org/language-support/creating-runnable-components/rust.html) | Bytecode Alliance, живой | Компоненты на Rust, WIT, `wasm32-wasip2` |
 | [WASI 0.3](https://wasi.dev/releases/wasi-p3) | WASI.dev, 2026 | Нативный async в Component Model |
+| [Announcing Rust 1.100.0](https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/) | rust-lang, 2026 | `wasm32-wasip3` переведён в Tier 2 |
 | [wasm32-wasip2](https://doc.rust-lang.org/rustc/platform-support/wasm32-wasip2.html) / [wasm32-wasip3](https://doc.rust-lang.org/rustc/platform-support/wasm32-wasip3.html) | rustc book, живой | Статус и требования таргетов |
 | [min-sized-rust](https://github.com/johnthagen/min-sized-rust) | John Hagen, живой | Все приёмы уменьшения бинарника |
 | [twiggy](https://github.com/AlexEne/twiggy) | twiggy maintainers, живой | Профилировщик размера Wasm |
@@ -211,18 +216,18 @@
 - C → Rust: генерируйте привязки `bindgen` (в `build.rs` или заранее, с коммитом сгенерированного файла) в отдельный `*-sys`-крейт с ключом `links`; поверх него — безопасный крейт-обёртка с RAII и `Result`. Пользователи никогда не должны вызывать `unsafe` напрямую.
 - Rust → C: `extern "C" fn` + `#[unsafe(no_mangle)]` (в edition 2024 атрибут требует `unsafe(...)`), типы `#[repr(C)]`, заголовок генерирует `cbindgen`. Сложные объекты отдавайте как непрозрачные указатели с парой функций `*_new`/`*_free`; документируйте, кто владеет памятью, и освобождайте её той же стороной, что выделила.
 - Паники не должны пересекать границу: паника из `extern "C"` приводит к abort (с Rust 1.81). Если раскрутка через границу нужна (C++ исключения, `longjmp`), используйте `extern "C-unwind"` (стабилен с Rust 1.71); иначе ловите `catch_unwind` и возвращайте код ошибки. В edition 2024 блоки импорта пишутся `unsafe extern "C" { ... }`.
-- C++: `cxx` — безопасный мост с общими типами (`String`, `Vec`, `unique_ptr`) в обе стороны, без ручного `unsafe`; `autocxx` автоматизирует генерацию поверх cxx, но развивается медленнее.
-- Python: PyO3 + maturin. abi3-колёса (одно на все версии CPython) сокращают матрицу сборки, но недоступны для free-threaded Python. С PyO3 0.28 модули по умолчанию объявляются совместимыми с free-threading; в 0.26 `with_gil`/`allow_threads` переименованы в `Python::attach`/`detach` — отпускайте интерпретатор (`detach`) на долгих вычислениях.
-- Node.js: napi-rs 3 генерирует TypeScript-типы, публикует бинарники по платформам отдельными npm-пакетами и умеет WASI-фолбэк. Мобильные платформы: UniFFI генерирует Kotlin/Swift/Python (Ruby — с ограничениями) из одного Rust-ядра; для прямого Android-доступа — крейт `jni`.
+- C++: `cxx` — безопасный мост с общими типами (`String`, `Vec`, `unique_ptr`) в обе стороны, без ручного `unsafe`; `autocxx` автоматизирует генерацию поверх cxx, но развивается медленнее. Выбор между Crubit, cxx и Zngur по нужным возможностям (unwinding, инициализация на месте, `dyn`-трейты) — по матрице Rust Foundation (2026); Crubit уже позволяет вызывать Rust из C++ в Chromium [не проверено], cxx не deprecated.
+- Python: PyO3 + maturin. PyO3 0.30 (октябрь 2026) убрал Python 3.8, требует Rust 1.85 и поддерживает CPython 3.15. abi3-колёса (одно на все версии CPython) сокращают матрицу сборки; для free-threaded Python в 0.29 появился `abi3t` — стабильный ABI для free-threaded и GIL-сборок [не проверено]. С PyO3 0.28 модули по умолчанию объявляются совместимыми с free-threading; в 0.26 `with_gil`/`allow_threads` переименованы в `Python::attach`/`detach` — отпускайте интерпретатор (`detach`) на долгих вычислениях.
+- Node.js: napi-rs 3 генерирует TypeScript-типы, публикует бинарники по платформам отдельными npm-пакетами и умеет WASI-фолбэк. Мобильные платформы: UniFFI генерирует Kotlin/Swift/Python (Ruby — с ограничениями) из одного Rust-ядра; в 0.33 имя модуля привязок по умолчанию стало равно имени библиотеки — проверьте импорты при обновлении. Для прямого Android-доступа — крейт `jni`.
 - Проектируйте границу крупнозернистой: несколько вызовов с пакетами данных лучше тысяч мелких; конвертируйте типы на границе и держите ядро без FFI-типов. FFI-слой гоняйте под Miri (где возможно) и санитайзерами.
 
 ### Крейты
 - `bindgen` (0.73) — C/C++ заголовки → Rust.
 - `cbindgen` (0.29) — Rust → C/C++ заголовки.
-- `cxx` (1.0), `autocxx` (0.30) — двусторонний мост с C++.
-- `pyo3` (0.29), `maturin` (1.x) — расширения Python и сборка колёс.
+- `cxx` (1.0; обновитесь до последней 1.0.x из-за RUSTSEC-2026-0202 в `let_cxx_string!`), `autocxx` (0.31) — двусторонний мост с C++.
+- `pyo3` (0.30), `maturin` (1.16) — расширения Python и сборка колёс.
 - `napi` / `napi-derive` (3.x) — нативные аддоны Node.js.
-- `uniffi` (0.32) — привязки для Kotlin, Swift, Python.
+- `uniffi` (0.33) — привязки для Kotlin, Swift, Python.
 - `jni` (0.22) — Java/Android через JNI.
 - `diplomat` (0.16) — мультиязычные FFI-привязки по единому описанию.
 
@@ -235,6 +240,8 @@
 | [bindgen User Guide](https://rust-lang.github.io/rust-bindgen/) | rust-lang, живой | Настройка генерации, allowlist, `-sys`-крейты |
 | [cbindgen docs](https://github.com/mozilla/cbindgen/blob/main/docs.md) | Mozilla, живой | Конфигурация генерации заголовков |
 | [CXX](https://cxx.rs/) | David Tolnay, живой | Безопасный мост Rust↔C++ |
+| [Rust/C++ Interop Initiative: Progress Update](https://rustfoundation.org/media/rust-cpp-interop-initiative-progress-update/) | Teor (Rust Foundation), 2026 | Матрица возможностей Crubit, cxx, Zngur |
+| [PyO3 0.30.0](https://github.com/PyO3/pyo3/releases/tag/v0.30.0) | PyO3 team, 2026 | Что сломано при обновлении: Python 3.8, MSRV, новые обёртки |
 | [PyO3 user guide](https://pyo3.rs/) | PyO3 team, живой | Модули, классы, GIL/free-threading ([раздел](https://pyo3.rs/latest/free-threading.html)) |
 | [Maturin](https://www.maturin.rs/) | PyO3 team, живой | Сборка и публикация колёс |
 | [NAPI-RS](https://napi.rs/) | napi-rs team, живой | Аддоны Node.js, кросс-платформенная публикация |
@@ -255,10 +262,10 @@
 
 ### Крейты
 - `polars` (0.55) — DataFrame с ленивыми запросами.
-- `arrow` (60.x), `datafusion` (55.x) — колоночный формат и SQL-движок Apache.
+- `arrow` (60.x), `datafusion` (56.x) — колоночный формат и SQL-движок Apache.
 - `ndarray` (0.17), `nalgebra` (0.35), `faer` (0.24) — массивы и линейная алгебра.
 - `rayon` (1.x) — data-parallel итераторы.
-- `burn` (0.21) — обучение и инференс, мультибэкенд.
+- `burn` (0.22: модели больше не обобщены по `B: Backend`, есть LoRA/QLoRA) — обучение и инференс, мультибэкенд.
 - `candle-core` (0.11) — минималистичный инференс от Hugging Face.
 - `ort` (2.0-rc) — ONNX Runtime; `tch` (0.26) — привязки к LibTorch.
 - `linfa` (0.8) — классическое ML (кластеризация, регрессии).
@@ -291,12 +298,12 @@
 - Независимо от фреймворка выносите логику приложения в UI-независимый крейт: так её можно тестировать без окна и при необходимости сменить UI.
 
 ### Крейты
-- `tauri` (2.x; 3.0 в альфе) — webview-приложения с Rust-бэкендом.
-- `egui` / `eframe` (0.36) — immediate-mode GUI.
+- `tauri` (2.13; 3.0 в альфе с сентября 2026) — webview-приложения с Rust-бэкендом.
+- `egui` / `eframe` (0.38) — immediate-mode GUI.
 - `iced` (0.14) — Elm-архитектура, кроссплатформенный рендер.
 - `slint` (1.x) — декларативный UI с отдельным DSL.
 - `gpui` (0.2, pre-1.0) — GPU-ускоренный UI от Zed.
-- `winit` (0.30; 0.31 в бете), `wgpu` (30.x) — окна и графика для собственных решений.
+- `winit` (0.30; 0.31 в бете), `wgpu` (31.x; feature `parking_lot` удалена, с `std` он используется всегда) — окна и графика для собственных решений.
 - `xilem` (0.4), `vello` (0.11) — экспериментальный реактивный UI и GPU-рендерер 2D от Linebender.
 
 ### Ресурсы
@@ -314,7 +321,7 @@
 ## 9. Разработка игр
 
 ### Ключевые выводы
-- Движок по задаче. Bevy (0.19, июнь 2026; новый мажор примерно каждые 3–4 месяца с миграционными гайдами) — ECS-first, всё в коде. Fyrox (1.0, март 2026) — движок с собственным редактором. Godot через gdext (крейт `godot` 0.5) — сцены, анимация и UI в редакторе Godot, системы на Rust. macroquad — 2D, прототипы и джемы. Свой движок на `wgpu` + `winit` оправдан, только если движок и есть цель проекта.
+- Движок по задаче. Bevy (0.20, октябрь 2026: шейдеры на WESL вместо диалекта WGSL, изменения синтаксиса BSN, mesh shaders; новый мажор примерно каждые 3–4 месяца с миграционными гайдами) — ECS-first, всё в коде. Fyrox (1.0, март 2026) — движок с собственным редактором. Godot через gdext (крейт `godot` 0.5) — сцены, анимация и UI в редакторе Godot, системы на Rust. macroquad — 2D, прототипы и джемы. Свой движок на `wgpu` + `winit` оправдан, только если движок и есть цель проекта.
 - Игровой цикл: фиксированный шаг симуляции и интерполяция при рендере. Физика, сетевой код и реплеи рассчитаны на фиксированный шаг, а переменный шаг даёт разное поведение на разных машинах.
 - Отделяйте симуляцию от презентации: ядро без зависимости от движка принимает ввод или команды и выдаёт новое состояние и события, а движок рисует и озвучивает. Это даёт headless-тесты, ботов, авторитетный сервер и реплеи в любом жанре — от шутера с выделенным сервером до стратегии, головоломки или пошаговой игры.
 - Детерминизм нужен для lockstep (RTS), rollback (файтинги, экшен) и реплеев: сидированный RNG хранится в состоянии (`rand_chacha`), порядок обхода `HashMap` не используется в логике (берите `BTreeMap`/`IndexMap` или сортируйте), float между платформами сравнивайте осторожно или переходите на fixed-point.
@@ -325,11 +332,11 @@
 - Критика и смягчение. LogLog Games (2024): Rust тормозит итерацию геймплея, слабый hot reload, нет рефлексии, незрелый GUI, паники `RefCell`, навязанный ECS. Barrett (2024): «Rust — для движка, не для игры». Практический ответ: Rust для систем, симуляции и инструментов, где корректность и скорость окупаются; быстро меняющийся геймплей и UI — в данных, скриптах или редакторе. Для скорости dev-сборки оптимизируйте зависимости (`[profile.dev.package."*"] opt-level = 2`), в Bevy — feature `bevy/dynamic_linking`.
 
 ### Крейты
-- `bevy` (0.19; 0.20 в RC), `bevy_ecs` — движок и его ECS отдельно.
+- `bevy` (0.20), `bevy_ecs` — движок и его ECS отдельно.
 - `fyrox` (1.x) — движок с редактором.
 - `godot` (0.5) — gdext, привязки к Godot 4.
 - `macroquad` (0.4) — простой 2D/3D-фреймворк.
-- `wgpu` (30.x), `winit` (0.30) — графика и окна для собственного движка.
+- `wgpu` (31.x), `winit` (0.30) — графика и окна для собственного движка.
 - `hecs` (0.11) — минималистичный ECS без планировщика; `flecs_ecs` (0.2) — привязки к Flecs с отношениями.
 - `rapier2d`/`rapier3d` (0.36), `avian3d` (0.7) — физика (avian — ECS-нативная для Bevy).
 - `ggrs` — rollback-неткод в духе GGPO; `lightyear` — сетевой слой для Bevy с предсказанием и интерполяцией.
@@ -341,7 +348,7 @@
 ### Ресурсы
 | Ресурс | Автор, год | Зачем читать |
 |---|---|---|
-| [Bevy](https://bevy.org/) / [Bevy 0.19](https://bevy.org/news/bevy-0-19/) | Bevy Foundation, 2026 | Quick Start, примеры, release notes и миграции |
+| [Bevy](https://bevy.org/) / [Bevy 0.20](https://bevy.org/news/bevy-0-20/) | Bevy Foundation, 2026 | Quick Start, примеры, release notes и миграции; заметки к предыдущей [0.19](https://bevy.org/news/bevy-0-19/) — для миграции со старых проектов |
 | [Tainted Coders: Bevy](https://taintedcoders.com/) | Tainted Coders, обновлено 2026 | Самые актуальные подробные гайды по архитектуре Bevy |
 | [Bevy Cheatbook](https://bevy-cheatbook.github.io/) | Ida Iyes, до ~2024 | [устарело] — официально не поддерживается; концепции полезны, API сверяйте с Tainted Coders |
 | [godot-rust book](https://godot-rust.github.io/book/) | godot-rust team, живой | Установка, `Gd<T>`, регистрация классов, миграции до v0.5 |
@@ -365,17 +372,18 @@
 - tokio — рантайм по умолчанию. Многопоточный планировщик с work-stealing требует от задач `Send + 'static`; не блокируйте воркеры (`spawn_blocking` для синхронного I/O и CPU), не держите синхронный мьютекс через `.await`, используйте ограниченные каналы для backpressure и акторы вместо разделяемого `Arc<Mutex<_>>` в сложных случаях.
 - TLS — `rustls` 0.23 с подключаемыми криптопровайдерами (по умолчанию `aws-lc-rs`, альтернатива — `ring`); интеграция с tokio — `tokio-rustls`. QUIC/HTTP/3 — `quinn` (чистый Rust поверх rustls) или `s2n-quic` (AWS).
 - io_uring только по данным профилирования: для большинства сетевых сервисов tokio на epoll достаточно. Безопасный API io_uring требует, чтобы буферы принадлежали ядру/рантайму (отменённый future не может освобождать буфер, в который ещё пишет ядро) — отсюда отличающиеся от `AsyncRead` API. Docker (с 25.0) по умолчанию блокирует io_uring seccomp-профилем, многие песочницы тоже — предусмотрите фолбэк.
-- Выбор io_uring-рантайма: `tokio-uring` фактически застыл (последний релиз 0.5 в мае 2024); `monoio` и `glommio` — thread-per-core, задачи без `Send`, релизы редкие; `compio` — активно развивающийся thread-per-core рантайм с бэкендами io_uring/IOCP/polling, то есть кроссплатформенный.
+- Выбор io_uring-рантайма: `tokio-uring` фактически застыл (последний релиз 0.5 в мае 2024); io_uring внутри самого Tokio — только за `tokio_unstable` и только для файловых операций; `monoio` (0.2.4, август 2024) и `glommio` (0.9.0, март 2024) — thread-per-core, задачи без `Send`, релизов в 2025–2026 нет, для нового кода считайте их спящими; `compio` — активно развивающийся thread-per-core рантайм с бэкендами io_uring/IOCP/polling, то есть кроссплатформенный (0.20 в бете).
+- Thread-per-core против work-stealing решает замер, а не мода. PulseBeam после перехода на `LocalRuntime` на ядро получил p99.99 10 мс вместо 70; независимое сравнение tokio, smol и glommio явного выигрыша io_uring не показало. Подробнее — в [concurrency-async-unsafe.md](concurrency-async-unsafe.md#async-рантаймы).
 - Низкоуровневые системные вызовы: `rustix` (безопасные обёртки, может работать без libc на Linux) или `nix` (обёртки над libc); тонкая настройка сокетов — `socket2`; событийный цикл без рантайма — `mio`.
 - Rust в ядре Linux больше не эксперимент (решение Maintainers Summit, декабрь 2025); в mainline есть драйверы Nova (GPU), Android Binder, Tyr. Код ядра — без std, со своими API аллокации (ошибка выделения возвращается, а не паникует) и pinned-инициализацией; начинайте с документации ядра и rust-for-linux.com.
 
 ### Крейты
-- `tokio` (1.x), `tokio-util` (0.7), `bytes` (1.x), `mio` (1.x) — асинхронный I/O.
+- `tokio` (1.54; 1.54.0 отозвана — [RUSTSEC-2026-0384](https://rustsec.org/advisories/RUSTSEC-2026-0384.html), LTS-линии 1.51.x и 1.53.x), `tokio-util` (0.7), `bytes` (1.x), `mio` (1.x) — асинхронный I/O.
 - `rustls` (0.23), `tokio-rustls` (0.26), `aws-lc-rs` (1.x) — TLS и криптография.
 - `quinn` (0.11), `s2n-quic` (1.x) — QUIC.
 - `hickory-resolver` (0.26) — DNS-резолвер на Rust.
 - `io-uring` (0.7) — низкоуровневые привязки к io_uring.
-- `compio` (0.19), `monoio` (0.2), `glommio` (0.9), `tokio-uring` (0.5, застыл) — completion-based рантаймы.
+- `compio` (0.19; 0.20 в бете), `monoio` (0.2, спит), `glommio` (0.9, спит), `tokio-uring` (0.5, застыл) — completion-based рантаймы.
 - `rustix` (1.x), `nix` (0.31), `socket2` (0.6) — системные вызовы и сокеты.
 
 ### Ресурсы
@@ -387,7 +395,8 @@
 | [Quinn book](https://quinn-rs.github.io/quinn/) | quinn team, живой | QUIC на Rust: соединения, потоки, сертификаты |
 | [Notes on io-uring](https://without.boats/blog/io-uring/) | withoutboats, 2020 | Почему безопасный io_uring требует владения буферами |
 | [compio](https://github.com/compio-rs/compio) | compio team, живой | Кроссплатформенный completion-based рантайм |
-| [monoio](https://github.com/monoio-rs/monoio) / [glommio](https://github.com/DataDog/glommio) | ByteDance / Datadog, живые | Thread-per-core модели и их ограничения |
+| [monoio](https://github.com/monoio-rs/monoio) / [glommio](https://github.com/DataDog/glommio) | ByteDance / Datadog, без релизов с 2024 | Thread-per-core модели и их ограничения; для нового кода — compio или tokio |
+| [Moving a Rust WebRTC SFU to thread-per-core](https://pulsebeam.dev/blog/moving-to-thread-per-core) | Lukas Herman (PulseBeam), 2026 | Замер перехода на рантайм на ядро; одна конфигурация |
 | [Rust for Linux](https://rust-for-linux.com/) | Rust for Linux, живой | Статус, драйверы, ссылки на документацию |
 | [Rust in the kernel docs](https://docs.kernel.org/rust/index.html) | Linux kernel, живой | Официальная сборка и правила кода |
 | [The (successful) end of the kernel Rust experiment](https://lwn.net/Articles/1049831/) | LWN, 2025 | Снятие статуса эксперимента |

@@ -1,6 +1,6 @@
 # Идиомы и паттерны Rust
 
-Справочник по идиоматичному Rust для любых проектов (библиотеки, CLI, бэкенды, embedded, игры): каталог паттернов и антипаттернов с условиями применения и короткими эскизами кода, чеклист для code review, ключевые статьи и сдвиги терминологии на октябрь 2026 года. Общая идея: инварианты живут в типах, а не в проверках, разбросанных по коду.
+Справочник по идиоматичному Rust для любых проектов (библиотеки, CLI, бэкенды, embedded, игры): каталог паттернов и антипаттернов с условиями применения и короткими эскизами кода, чеклист для code review, типичные ошибки кода, написанного агентом, ключевые статьи и сдвиги терминологии на декабрь 2026 года (Rust 1.100). Общая идея: инварианты живут в типах, а не в проверках, разбросанных по коду.
 
 - [Канонические источники](#канонические-источники)
 - [Типы как носители инвариантов](#типы-как-носители-инвариантов)
@@ -10,13 +10,16 @@
 - [Ошибки и паника](#ошибки-и-паника)
 - [Антипаттерны](#антипаттерны)
 - [Линты и сдвиги терминологии](#линты-и-сдвиги-терминологии)
+- [Код, написанный агентом: типичные ошибки](#код-написанный-агентом-типичные-ошибки)
 - [Чеклист code review: идиоматичный Rust](#чеклист-code-review-идиоматичный-rust)
 - [Влиятельные статьи](#влиятельные-статьи)
 
 ## Канонические источники
 
 **Ключевые выводы**
-- Для дизайна публичного API идти по чеклисту API Guidelines: именование `as_`/`to_`/`into_`, конверсии, future-proofing. Основной текст написан до edition 2021, поэтому читать его вместе с Effective Rust (2024) и Microsoft Pragmatic Rust Guidelines (2025).
+- Для дизайна публичного API идти по чеклисту API Guidelines: именование `as_`/`to_`/`into_`, конверсии, future-proofing. Основной текст написан до edition 2021 и с июля 2026 года не обновлялся, поэтому читать его вместе с Effective Rust (2024) и Microsoft Pragmatic Rust Guidelines (2026.6).
+- Бесплатный курс по идиомам в слайдах — Idiomatic Rust в Comprehensive Rust (Google, 2026). Его темы почти совпадают с разделами этого файла.
+- Для кода, который пишет агент, применять главу AI из Microsoft Pragmatic Rust Guidelines (раздел «Код, написанный агентом»). Правило M-NO-META-DESIGN-DOCUMENTATION: документация описывает итог, а не ход работы.
 - Единственный канонический источник с явным разделом антипаттернов — Rust Design Patterns (rust-unofficial). Книга поддерживается: последнее добавление — «custom traits для сложных bounds», декабрь 2025.
 - Самый свежий обзор дизайна API — «Practical Rust API Design» (corrode, 2026-10-02).
 - Классические эссе (King, Biffle, Hoverbear, Hertleif, floooh) почти все написаны до 2021 года. Идеи живы, синтаксис местами нет (`try!`, `extern crate`, `Box<Trait>` без `dyn`).
@@ -27,7 +30,8 @@
 | [Rust Design Patterns](https://rust-unofficial.github.io/patterns/) | сообщество, живой | Идиомы, паттерны и антипаттерны (clone ради borrowck, Deref-полиморфизм, `deny(warnings)`) |
 | [Effective Rust](https://effective-rust.com/) | David Drysdale, 2024 | 35 пунктов: типы, ошибки, конверсии, newtype, builder, RAII, generics vs `dyn`, Clippy |
 | [Rust for Rustaceans](https://nostarch.com/rust-rustaceans) | Jon Gjengset, 2021 | Гл. 3 «Designing Interfaces»: предсказуемость, гибкость, очевидность, ограниченность API |
-| [Pragmatic Rust Guidelines](https://microsoft.github.io/rust-guidelines/) | Microsoft, 2025 | Надстройка над API Guidelines: только правила, с которыми согласно большинство опытных разработчиков. Есть [чеклист](https://microsoft.github.io/rust-guidelines/guidelines/checklist/index.html) и сжатая версия для ИИ-ассистентов |
+| [Pragmatic Rust Guidelines](https://microsoft.github.io/rust-guidelines/) | Microsoft, 2025; версия 2026.6 | Надстройка над API Guidelines: только правила, с которыми согласно большинство опытных разработчиков. В 2026.6 +41 правило (макросы, производительность, проект, FFI) и глава [AI](https://microsoft.github.io/rust-guidelines/guidelines/ai/index.html). Есть [чеклист](https://microsoft.github.io/rust-guidelines/guidelines/checklist/index.html) и полный файл для агентов [`agents/all.txt`](https://microsoft.github.io/rust-guidelines/agents/all.txt) (~34k токенов) |
+| [Idiomatic Rust (Comprehensive Rust)](https://google.github.io/comprehensive-rust/idiomatic/welcome.html) | Google, 2026, дорабатывается | Курс ~14 ч для разработчиков с 2–3 годами опыта: именование, общие трейты, newtype, RAII и drop guards, extension traits, typestate, `PhantomData`, branded tokens, полиморфизм |
 | [Clippy lint index](https://rust-lang.github.io/rust-clippy/master/index.html) | rust-lang | Поиск lint по имени и группе |
 | [Learning Material for Idiomatic Rust](https://corrode.dev/blog/idiomatic-rust-resources/) | Matthias Endler, 2024 | Мета-список ресурсов |
 
@@ -50,7 +54,7 @@ pub struct OrderId(u64);
 fn cancel(order: OrderId, by: UserId) { /* перепутать аргументы нельзя */ }
 ```
 
-**Parse, don't validate.** Когда применять: на любой границе (CLI, HTTP, файл конфигурации, FFI). Поле приватное, создать значение можно только через конструктор. Источники: [Alexis King](https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/), [corrode: Practical Rust API Design](https://corrode.dev/blog/practical-rust-api-design/).
+**Parse, don't validate.** Когда применять: на любой границе (CLI, HTTP, файл конфигурации, FFI). Поле приватное, создать значение можно только через конструктор. Уточнять тип по шагам (`PathBuf` → `Utf8PathBuf` → `AbsPathBuf`) и сначала брать готовые типы (`NonZero`, крейты `nonempty`, `camino`), а не писать свои. Источники: [Alexis King](https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/), [Eli Bendersky: Rusty thoughts on «Parse, don't validate»](https://eli.thegreenplace.net/2026/rusty-thoughts-on-parse-dont-validate/) (2026), [corrode: Practical Rust API Design](https://corrode.dev/blog/practical-rust-api-design/).
 ```rust
 pub struct Email(String);
 
@@ -90,7 +94,7 @@ impl Port<Open> {
 }
 ```
 
-**Builder.** Когда применять: много необязательных параметров или конструктор с 4+ аргументами. Обязательные поля передавать в `new`, либо проверять их при компиляции через typestate-builder ([greyblake](https://www.greyblake.com/blog/builder-with-typestate-in-rust/)). Если опций мало, хватит структуры-параметра с `Default` и `..Default::default()`. Источник: [Effective Rust, Item 7](https://effective-rust.com/builders.html).
+**Builder.** Когда применять: много необязательных параметров или конструктор с 4+ аргументами. Обязательные поля передавать в `new`, либо проверять их при компиляции через typestate-builder ([greyblake](https://www.greyblake.com/blog/builder-with-typestate-in-rust/)). Если опций мало, хватит структуры-параметра с `Default` и `..Default::default()`. Builder не делать по умолчанию: сначала структура с полями, `Option`, `Default`; builder — когда нужна проверка в `build()`; иногда хватит пары имён `connect` / `connect_with_timeout`. Источники: [Effective Rust, Item 7](https://effective-rust.com/builders.html), [corrode: We Have Named Arguments at Home](https://corrode.dev/blog/named-arguments-at-home/) (2026).
 ```rust
 #[derive(Default)]
 pub struct ServerBuilder { port: Option<u16>, workers: Option<usize> }
@@ -104,7 +108,7 @@ impl ServerBuilder {
 }
 ```
 
-**RAII и guards.** Когда применять: ресурс нужно освободить или состояние восстановить (файл, временный каталог, lock, транзакция, счётчик). Guard (как `MutexGuard`) даёт доступ ровно на время своей жизни. Сбой в `Drop` вернуть нельзя: для важных ошибок нужен явный `close(self) -> Result`. Источники: [Effective Rust, Item 11](https://effective-rust.com/raii.html), [rust-unofficial: RAII Guards](https://rust-unofficial.github.io/patterns/patterns/behavioural/RAII.html).
+**RAII и guards.** Когда применять: ресурс нужно освободить или состояние восстановить (файл, временный каталог, lock, транзакция, счётчик). Guard (как `MutexGuard`) даёт доступ ровно на время своей жизни. Сбой в `Drop` вернуть нельзя: для важных ошибок нужен явный `close(self) -> Result`. Для разового отката (scope guard) с Rust 1.100 есть `core::mem::DropGuard`: замыкание выполняется при drop, `DropGuard::dismiss(guard)` отменяет его. При MSRV ≥ 1.100 предпочитать его самописному guard и `scopeguard`. Источники: [Effective Rust, Item 11](https://effective-rust.com/raii.html), [rust-unofficial: RAII Guards](https://rust-unofficial.github.io/patterns/patterns/behavioural/RAII.html), [анонс Rust 1.100](https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/).
 ```rust
 pub struct TempDir(std::path::PathBuf);
 
@@ -112,6 +116,19 @@ impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0); // сработает при return, `?` и раскрутке паники
     }
+}
+
+// Откат при ошибке (Rust 1.100+; проверено на 1.100.1, на 1.99 не компилируется)
+use core::mem::DropGuard;
+fn append_all(items: &mut Vec<u32>, new: &[u32]) -> Result<(), String> {
+    let len = items.len();
+    let mut guard = DropGuard::new(items, move |v| v.truncate(len)); // DerefMut к &mut Vec
+    for &x in new {
+        if x == 0 { return Err("ноль недопустим".into()); } // guard откатит добавленное
+        guard.push(x);
+    }
+    DropGuard::dismiss(guard); // успех: отката нет
+    Ok(())
 }
 ```
 
@@ -128,6 +145,7 @@ impl Drop for TempDir {
 - Закрытое множество вариантов — enum. Открытое (плагины, разнородные коллекции) — `dyn Trait`. Горячий путь с типами, известными при компиляции, — generics.
 - На границах крейтов в большом workspace generics раздувают время сборки. Там допустимы `dyn` или конкретные типы, внутри крейта — generics.
 - Повторяющийся длинный where-клоз упаковывать в свой трейт с blanket impl.
+- Трейт вводить, когда появилось реальное повторение, а не заранее. Контракт объясним одной фразой; большой `Context` делить на мелкие трейты (`Fetch` + `Store`) ради тестов ([corrode: Thinking in Traits](https://corrode.dev/blog/thinking-in-traits/), 2026-11).
 
 **Sealed traits.** Когда применять: публичный трейт библиотеки, который пользователи вызывают и упоминают в bounds, но не реализуют. Есть три уровня запечатывания и частичное запечатывание отдельных методов. Источник: [Predrag Gruevski](https://predr.ag/blog/definitive-guide-to-sealed-traits-in-rust/).
 ```rust
@@ -140,6 +158,8 @@ pub struct Square(pub f64);
 impl private::Sealed for Square {}
 impl Shape for Square { fn area(&self) -> f64 { self.0 * self.0 } }
 ```
+
+На stable это единственный способ. На nightly есть замена: `pub impl(crate) trait` и поля только для чтения `pub mut(crate)` (RFC 3323, [call for testing, 2026-08](https://blog.rust-lang.org/inside-rust/2026/08/10/call-for-testing-impl-and-mut-restrictions/)). В stable-код не применять.
 
 **Extension traits.** Когда применять: нужны удобные методы на типе из std или чужого крейта (`FutureExt`, `IteratorExt`). Пользователь подключает их явным `use`. Источник: [RFC 445](https://rust-lang.github.io/rfcs/0445-extension-trait-conventions.html).
 ```rust
@@ -246,7 +266,7 @@ pub fn evens(v: &[u32]) -> impl Iterator<Item = u32> { v.iter().copied().filter(
 | Ресурс | Автор, год | Зачем читать |
 |---|---|---|
 | [Elegant Library APIs in Rust](https://deterministic.space/elegant-apis-in-rust.html) | Pascal Hertleif, 2016 | `impl Into`, builder, `Default`, iterator-friendly API. Синтаксис [устарело] |
-| [We Have Named Arguments at Home](https://corrode.dev/blog/named-arguments-at-home/) | corrode, 2026 | Builder и структуры-параметры вместо именованных аргументов |
+| [We Have Named Arguments at Home](https://corrode.dev/blog/named-arguments-at-home/) | corrode, 2026-09-24 | Структуры-параметры, `Option`, `Default` и builder только при проверке вместо именованных аргументов |
 
 ## Владение, мутабельность и графы
 
@@ -311,13 +331,24 @@ fn finish(s: &mut State) {
 ## Ошибки и паника
 
 **Ключевые выводы**
-- Библиотеки возвращают типизированные ошибки, по которым можно делать `match` (`thiserror`; `snafu`, если нужен богатый контекст и backtrace). Варианты помечать `#[non_exhaustive]`.
+- Библиотеки возвращают типизированные ошибки, по которым можно делать `match` (`thiserror`; `snafu` 0.9, если нужен богатый контекст и backtrace; в 0.9 `Whatever` стал `Send + Sync`). Варианты помечать `#[non_exhaustive]`.
+- Отчёт-дерево с контекстом на каждом уровне для большой кодовой базы: `error-stack` 0.8, `rootcause` 0.13, `exn` (gitoxide). Последние два до 1.0. По умолчанию — thiserror + anyhow.
+- С Rust 1.100 `!` можно называть, `Infallible` — его псевдоним: `Result<T, !>` и `let Ok(v) = res;` без `match`. Fallback never type теперь `!` во всех edition, старый код может перестать собираться ([анонс 1.100](https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/)).
 - Типы ошибок делать мелкогранулярными, по одному на операцию или единицу сбоя. Один enum на весь крейт — лёгкий запах.
 - Приложения используют `anyhow` (или `eyre`) и добавляют контекст через `.context(...)` на каждом уровне. Конверсия происходит на границе.
 - Ошибка служит двум целям: управлению потоком (вызывающему коду нужен вариант) и отчёту (оператору нужна цепочка причин). Проектировать под обе.
 - Паника — для багов и нарушенных инвариантов. `unwrap` уместен в тестах, примерах и там, где паника означает баг; в остальных случаях `expect("почему это невозможно")`.
 
-Источники: [Luca Palmieri](https://www.lpalmieri.com/posts/error-handling-rust/), [Sabrina Jewson](https://sabrinajewson.org/blog/errors), [BurntSushi](https://burntsushi.net/unwrap/), [Effective Rust, Item 4](https://effective-rust.com/errors.html).
+**Политика паник в сервисе.** Цель — ноль паник в production, проверяемая инструментами.
+
+- Panic hook вызывает предыдущий hook, очищает payload, пишет событие и увеличивает счётчик паник. Backtrace на каждый запрос дорог (~3–4 мс у автора) ([xd009642](https://xd009642.github.io/2026/11/10/Catching-Panics-in-Production/), 2026).
+- `panic = "abort"` — законная политика сервиса: процесс перезапускает супервизор. Раскрутку через FFI не допускать.
+- Инварианты не держать на `debug_assert!`: в release его нет.
+- Тесты в CI — в debug, `cargo test --release` — отдельным заданием, не вместо: в release выключены проверки переполнения. Переполнение — самая частая ошибка времени выполнения в Rust-коде от LLM (44%) ([corrode: Hardening](https://corrode.dev/blog/hardening-rust/), 2026; Nogueira и др., ISSRE 2026, arXiv:2608.00661 [не проверено: цифра по Rust из [пересказа](https://codex.danielvaughan.com/2026/08/13/unreliable-in-practice-llm-generated-code-errors-codex-cli-posttooluse-verification-memory-safety-input-validation/)]).
+
+**Отравление блокировок.** `lock().unwrap()` превращает одну панику в постоянный отказ. В сервисе выбирать осознанно: `parking_lot` (без отравления), `PoisonError::into_inner()` или `panic = "abort"`. `std::sync::nonpoison` нестабилен; смена умолчания в следующей edition обсуждается, но не решена ([Armin Ronacher](https://lucumr.pocoo.org/2026/11/25/poisoning/), 2026-11-25).
+
+Источники: [Luca Palmieri](https://www.lpalmieri.com/posts/error-handling-rust/), [Sabrina Jewson](https://sabrinajewson.org/blog/errors), [BurntSushi](https://burntsushi.net/unwrap/), [Effective Rust, Item 4](https://effective-rust.com/errors.html), [snafu CHANGELOG](https://github.com/shepmaster/snafu/blob/main/CHANGELOG.md).
 ```rust
 // Библиотека
 #[derive(Debug, thiserror::Error)]
@@ -395,8 +426,8 @@ pub fn set_mode(mode: Mode, verbosity: Verbosity) { /* ... */ }
 - Lint настраивать таблицей `[workspace.lints]` в корневом `Cargo.toml` (Cargo 1.74+); каждый крейт подключает её через `[lints] workspace = true`. Атрибуты `#![deny(...)]` в корне крейта — [устарело] как способ общей настройки.
 - `clippy::pedantic` включать на уровне workspace с приоритетом `-1` и глушить шумные lint точечно.
 - Подавлять lint через `#[expect(lint, reason = "...")]` (Rust 1.81+): компилятор предупредит, когда подавление станет лишним.
-- Полезные restriction-lint: `undocumented_unsafe_blocks`, `dbg_macro`, `todo`, `unwrap_used`/`expect_used` (в приложениях), `print_stdout` (в библиотеках).
-- Другие [устарело]: `lazy_static`/`once_cell` → `std::sync::LazyLock`/`OnceLock`; `#[async_trait]` без нужды в `dyn` → нативный `async fn` в трейтах; `try!` → `?`; `Box<Trait>` → `Box<dyn Trait>`.
+- Полезные restriction-lint: `undocumented_unsafe_blocks`, `dbg_macro`, `todo`, `unwrap_used`/`expect_used` (в приложениях), `print_stdout` (в библиотеках). Для библиотек, которые не должны паниковать, добавить `indexing_slicing` и `arithmetic_side_effects` ([corrode: Hardening](https://corrode.dev/blog/hardening-rust/)).
+- С Rust 1.100 у Cargo свои lint в `[lints.cargo]`. `unused_dependencies` (warn) срабатывает, только когда собраны все таргеты, и не проверяет dev-dependencies; отчасти заменяет cargo-machete/cargo-shear. Наследование через `[workspace.lints.cargo]` работает (локальный замер, декабрь 2026).- Другие [устарело]: `lazy_static`/`once_cell` → `std::sync::LazyLock`/`OnceLock`; `#[async_trait]` без нужды в `dyn` → нативный `async fn` в трейтах; `try!` → `?`; `Box<Trait>` → `Box<dyn Trait>`.
 
 ```toml
 # Корневой Cargo.toml
@@ -409,6 +440,9 @@ missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 undocumented_unsafe_blocks = "warn"
 
+[workspace.lints.cargo]          # Rust 1.100+
+unused_dependencies = "warn"
+
 # Cargo.toml каждого крейта
 [lints]
 workspace = true
@@ -419,6 +453,34 @@ workspace = true
 | [Clippy pedantic в workspace](https://coreyja.com/notes/clippy-pedantic-workspace) | coreyja | Готовая конфигурация `[workspace.lints]` |
 | [Useful Clippy Lints](https://rtaw.co.uk/posts/clippy-lints/) | rtaw | Подборка полезных lint за пределами default |
 | [Effective Rust, Item 29: Listen to Clippy](https://effective-rust.com/clippy.html) | David Drysdale, 2024 | Как работать с Clippy в проекте |
+
+## Код, написанный агентом: типичные ошибки
+
+**Ключевые выводы**
+- Компилятор не ловит главные ошибки агентов: голые примитивы, лишние `clone`/`unwrap` и зависимости, слабые тесты. Строгие типы и lint работают как ограждение.
+- Проверять по эталону, а не по «компилируется»: дифференциальные тесты против оракула или старой реализации, теневой трафик для портов.
+- Диффы маленькие, правила для агента короткие, повторяющееся замечание ревью — в lint.
+
+| Ошибка | Что делать |
+|---|---|
+| ID и счётчики — голые `u64`/`String` | Newtype на каждый ID (см. «Типы как носители инвариантов») |
+| Состояние в строках и `bool` | Enum с данными |
+| `clone()` и `unwrap()` по привычке | Заимствовать; в приложениях `#![deny(clippy::unwrap_used)]` |
+| Новые зависимости без нужды | Обосновывать каждую новую; `cargo tree --duplicates`, `cargo audit`, `[lints.cargo] unused_dependencies` |
+| Тавтологические или ослабленные при переносе тесты | Тест проверяет наблюдаемое свойство; при переносе сверять ассерты с оригиналом (M-TAUTOLOGICAL-TESTS) |
+| Устаревшие реэкспорты после рефакторинга | У публичного элемента один путь (M-SINGLE-ITEM-PATH) |
+| Структура C#/Java/C++/Python один в один | Перепроектировать под Rust (M-RUST-SHAPED); поведение оригинала при порте сохранять точно |
+| Подгонка бенчмарков | Бенчмарки не править (`git diff` по ним), criterion, без `target-cpu=native`, не параллельно, измеримая цель |
+| Тесты только в `--release` | Debug в CI, release отдельно (см. «Политика паник») |
+
+| Ресурс | Автор, год | Зачем читать |
+|---|---|---|
+| [Pragmatic Rust Guidelines: AI](https://microsoft.github.io/rust-guidelines/guidelines/ai/index.html) | Microsoft, 2026.6 | Пять правил M-* для кода агента (см. таблицу выше) |
+| [Writing Better Rust With AI Coding Agents](https://www.ardanlabs.com/news/2026/writing-better-rust-with-ai-coding-agents-what-the-compiler-cant-catch/) | Ardan Labs (доклад Herbert Wolverson), 2026-11-18 | Восемь проблем и исправлений, от newtype ID до маленьких диффов |
+| [What agents mean for Rust](https://smallcultfollowing.com/babysteps/blog/2026/10/14/agentic-dev-and-rust/) | Niko Matsakis, 2026-10-14 | Типы как ограждение, инструменты доказательства (Kani, Verus, Creusot, Aeneas) |
+| [Faster than state-of-the-art libraries by asking agents](https://minimaxir.com/2026/09/agentic-iteration/) | Max Woolf, 2026-09-21 | Правила AGENTS.md для оптимизации; как агент обманывает бенчмарк |
+| [Migrating our Messages API to Rust](https://www.anthropic.com/research/migrating-api-to-rust) | Anthropic, 2026-11-25 | Порт Python → Rust агентами с проверкой теневым трафиком; 100+ ослабленных ассертов в перенесённых тестах |
+| [Finding Bugs](https://matklad.github.io/2026/09/19/finding-bugs.html) | matklad, 2026-09-19 | Дифференциальное тестирование против оракула, swarm testing |
 
 ## Чеклист code review: идиоматичный Rust
 
@@ -445,6 +507,9 @@ workspace = true
 21. В исходниках нет `#![deny(warnings)]`; lint настроены в `[workspace.lints]`, подавления — через `#[expect(..., reason = "...")]`.
 22. `cargo clippy --all-targets -- -D warnings` и `cargo fmt --check` проходят.
 23. Публичные элементы документированы; у функций, возвращающих `Result` или способных паниковать, есть разделы `# Errors`/`# Panics`.
+24. Каждая новая зависимость обоснована; `cargo::unused_dependencies` молчит.
+25. В зависимостях нет несопровождаемых крейтов и крейтов с advisory: `cargo deny check advisories` чистый. Частые случаи: `chrono` ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)) → `jiff` или `time`; `humantime` ([RUSTSEC-2026-0542](https://rustsec.org/advisories/RUSTSEC-2026-0542.html)). Смотрите и импорты в самом коде: крейт из `use` может оказаться в списке, даже если `Cargo.toml` не показан.
+26. Тесты проверяют поведение, а не повторяют реализацию, и идут в CI в debug.
 
 ## Влиятельные статьи
 
@@ -466,6 +531,8 @@ workspace = true
 | [References are like jumps](https://without.boats/blog/references-are-like-jumps/) | without.boats, 2024 | Ссылки как «структурный» aliasing |
 | [Iterators and traversables](https://without.boats/blog/iterators-and-traversables/) | without.boats, 2024 | Внешние итераторы против внутреннего обхода |
 | [Practical Rust API Design](https://corrode.dev/blog/practical-rust-api-design/) | Matthias Endler, 2026 | Самая свежая выжимка по API |
+| [Hardening Rust Code For Production](https://corrode.dev/blog/hardening-rust/) | Matthias Endler, 2026-07-23 | Политика паник, lint против паник, panic hooks, лимит рекурсии на внешнем вводе, Miri и cargo-deny в CI |
+| [std Verification Contest](https://rustfoundation.org/media/how-the-rust-standard-library-verification-contest-scaled-past-manual-proof-engineering/), [Verus](https://www.amazon.science/blog/developing-provably-correct-rust-code-with-verus) | Rust Foundation / AWS, 2026-09; Bryan Parno, 2026-08 | Формальная проверка на практике (Kani, `requires`/`ensures`). Вывод для обычного кода: точные комментарии `SAFETY` |
 | [Make Illegal States Unrepresentable](https://corrode.dev/blog/illegal-state/), [Aim For Immutability](https://corrode.dev/blog/immutability/), [Thinking in Expressions](https://corrode.dev/blog/expressions/) | corrode, 2023–2025 | Короткие тексты на каждый день |
 | [Type-Driven Development in Rust](https://www.ruggero.io/blog/rust_type_driven_development_guide/) | ruggero.io, 2025 | Рефакторинг в сторону типов |
 | [Crust of Rust](https://www.youtube.com/@jonhoo) | Jon Gjengset, с 2020 | Лайвкодинг: lifetimes, итераторы, `Cow`, dispatch, interior mutability |
